@@ -1,0 +1,32 @@
+version: "3.9"
+
+services:
+  flask:
+    build: ./model
+    container_name: flask-api
+    depends_on:
+      - db
+    ports:
+      - "8000:8000"
+    environment:
+      - PYTHONUNBUFFERED: ${PYTHONUNBUFFERED}
+      - POSTGRES_URL: ${POSTGRES_URL}
+      - GMAIL_APP_PASSWORD: ${GMAIL_APP_PASSWORD}
+
+  vue:
+    build: ./f1-dashboard
+    container_name: vue-app
+    ports:
+      - "5173:5173"
+    depends_on:
+      - flask
+
+  db:
+    ports: 
+      - "5433:5432"
+    image: postgres:16
+    restart: unless-stopped
+    environment:
+      - POSTGRES_USER: ${DB_USER}
+      - POSTGRES_PASSWORD: ${DB_PASSWORD}
+      - POSTGRES_DB: ${DB_NAME}
