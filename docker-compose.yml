@@ -1,23 +1,33 @@
 version: "3.9"
 
 services:
+
+  nginx:
+    image: nginx:alpine
+    ports: 
+      - "80:80"
+    volumes:
+      - ./nginx/nginx.conf:/etc/nginx/conf.d/default.conf
+    depends_on:
+      - flask
+
   flask:
     build: ./model
-    container_name: flask-api
     depends_on:
       - db
-    ports:
-      - "8000:8000"
+    expose:
+      - "8000"
     environment:
-      - PYTHONUNBUFFERED: ${PYTHONUNBUFFERED}
-      - POSTGRES_URL: ${POSTGRES_URL}
-      - GMAIL_APP_PASSWORD: ${GMAIL_APP_PASSWORD}
+      PYTHONUNBUFFERED: ${PYTHONUNBUFFERED}
+      GMAIL_APP_PASSWORD: ${GMAIL_APP_PASSWORD}
+      POSTGRES_USER: ${DB_USER}
+      POSTGRES_PASSWORD: ${DB_PASSWORD}
+      POSTGRES_DB: ${DB_NAME}
 
   vue:
     build: ./f1-dashboard
-    container_name: vue-app
-    ports:
-      - "5173:5173"
+    expose:
+      - "5173"
     depends_on:
       - flask
 
@@ -27,6 +37,6 @@ services:
     image: postgres:16
     restart: unless-stopped
     environment:
-      - POSTGRES_USER: ${DB_USER}
-      - POSTGRES_PASSWORD: ${DB_PASSWORD}
-      - POSTGRES_DB: ${DB_NAME}
+      POSTGRES_USER: ${DB_USER}
+      POSTGRES_PASSWORD: ${DB_PASSWORD}
+      POSTGRES_DB: ${DB_NAME}

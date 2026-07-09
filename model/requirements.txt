@@ -13,7 +13,6 @@ dotenv==0.9.9
 fastf1==3.8.1
 filelock==3.25.2
 Flask==3.1.3
-flask-cors==6.0.2
 fonttools==4.62.1
 fsspec==2026.3.0
 idna==3.11

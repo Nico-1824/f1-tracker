@@ -1,4 +1,5 @@
 import pandas as pd
+import numpy as np
 import fastf1 as f1
 import os
 
@@ -50,21 +51,25 @@ def get_session_table(race_name, race_num):
 
     race_df = pd.DataFrame()
     race_df["driver"] = results["Abbreviation"]
-    race_df["finished"] = results["ClassifiedPosition"].apply(lambda x: 1 if x.isdigit() else 0)
+    race_df["finished"] = results["Status"].apply(lambda x: 1 if x == "Finished" or x == "Lapped" else 0)
     race_df["race"] = race_num
     race_df["target"] = results["Position"]
     race_df["team_points"] = results.groupby("TeamId")["Points"].transform(lambda x: x.sum())
     race_df["teamID"] = results["TeamId"]
     race_df["started"] = results["GridPosition"].apply(lambda x: 1 if x > 0 else 0)
+    race_df["finish_position"] = np.where(race_df["finished"] == 1, results["Position"], np.nan)
+    # print(results["Status"])
+    # print(race_df)
 
 
     # print(results[["Position", "Abbreviation"]])
 
     q_df = pd.DataFrame()
     q_df["driver"] = quali_results["Abbreviation"]
-    q_df["qualiPos"] = quali_results["Position"].apply(lambda x: 0 if not x else x)
+    q_df["qualiPos"] = quali_results["Position"]
 
-    df = pd.merge(race_df, q_df, on="driver", how="left").fillna(-1)
+    df = pd.merge(race_df, q_df, on="driver", how="left")
+    df["qualiPos"] = df["qualiPos"].fillna(df["qualiPos"].max() + 1)
 
     return df
 
@@ -98,6 +103,7 @@ def gen_dataset():
         clean_air = get_clean_air_pace(session)
         # print(f"Clean Air:\n{clean_air}")
         # print(f"Temp:\n{temp}")
+        
 
         temp = pd.merge(temp, clean_air, on="driver", how="left")
         data = pd.concat([data, temp], ignore_index=True)
@@ -107,16 +113,34 @@ def gen_dataset():
     data["races_started"] = data.groupby("driver")["started"].cumsum()
     data["cummulative_finish"] = data.groupby("driver")['finished'].cumsum() / data["races_started"]
 
+    # get recent form but excluding races where dnfed
+    print(data.columns)
     data["recent_form"] = (
-        data.groupby("driver")["finished"]
-        .transform(lambda x: x.ewm(span=3, adjust=False).mean())
+        data.groupby("driver")["finish_position"]
+        .transform(
+            lambda x: x.ewm(span=5, adjust=False, ignore_na=True).mean()
+        )
     )
 
+    n_drivers = data["driver"].nunique()
+    data["recent_form"] = (n_drivers + 1) - data["recent_form"]
+    data["recent_form"] = (data["recent_form"] - 1) / (n_drivers - 1)
+    data["recent_form"] = data["recent_form"].fillna(data["recent_form"].median())
+
+    data["qualiPos"] = (n_drivers + 1) - data["qualiPos"] 
+    data["qualiPos"] = (data["qualiPos"] - 1) / (n_drivers - 1) 
+
     team_pts = data.groupby(["teamID", "race"])["team_points"].mean().reset_index()
+    team_pts = team_pts.sort_values("race")
+    team_pts["team_points"] = team_pts.groupby("teamID")["team_points"].cumsum()
+    team_pts["team_points"] = team_pts["team_points"] / (team_pts['race'] * 43)
+
     data = data.drop(columns=["team_points"])
     data = pd.merge(data, team_pts, on=["teamID", "race"], how="left")
 
     data["cleanairtime"] = data.groupby("race")["cleanairtime"].transform(lambda x: (x - x.mean()) / x.std())
+    data["cleanairtime"] = data.groupby("driver")["cleanairtime"].shift(1)
+    data["cleanairtime"] = data.groupby("driver")["cleanairtime"].transform(lambda x: x.fillna(x.mean()))
     data["cleanairtime"] = data["cleanairtime"].fillna(0)
     print(data)
 
@@ -137,9 +161,16 @@ def gen_dataset():
 
 
 
+
 def get_current_race_quali():
+    print("_______________________________________")
+    print("GETTING QUALI STATS")
+    print("_______________________________________")
     sessions = f1.get_event_schedule(2026)
-    current_race = sessions[sessions["EventDate"] <= pd.Timestamp.now()]["EventName"].values[-1].replace(" Grand Prix", "")
+
+    now = pd.Timestamp.now()
+    current_race = sessions[sessions["EventDate"] <= now + pd.Timedelta(days=2)]["EventName"].values[-1].replace(" Grand Prix", "")
+
     quali = f1.get_session(2026, current_race, "Q")
     quali.load(laps=True, telemetry=True, weather=False, messages=False)
     quali_results = quali.results
@@ -147,6 +178,8 @@ def get_current_race_quali():
     q_df = pd.DataFrame()
     q_df["driver"] = quali_results["Abbreviation"]
     q_df["qualiPos"] = quali_results["Position"]
+    q_df["qualiPos"] = (22 + 1) - q_df["qualiPos"]  
+    q_df["qualiPos"] = (q_df["qualiPos"] - 1) / (22 - 1)  
 
     return q_df
 
@@ -248,7 +281,8 @@ def get_fastest_lap():
 
 
 if __name__ == "__main__":
-    # gen_dataset(3)
+    
+    gen_dataset()
     # print(get_current_race_quali())
     # get_clean_air_pace("Chinese")
     # print(get_fastest_lap())

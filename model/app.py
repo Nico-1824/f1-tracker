@@ -1,5 +1,4 @@
 from flask import Flask, jsonify, request
-from flask_cors import CORS
 from forest import predict_race, train_model
 import f1 as f1
 from mailer import send_new_pred_email
@@ -8,7 +7,7 @@ import threading
 from database import connect_to_database, check_if_table_exists, get_emails
 
 app = Flask(__name__)
-CORS(app)
+
 cache = {"prediction": []}
 
 def startup_app():
@@ -31,6 +30,7 @@ def getPrediction():
 
 @app.route("/new_prediction")
 def getNewPred():
+    train_model()
     cache['prediction'] = predict_race()
 
     #Get all registered emails

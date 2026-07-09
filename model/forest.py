@@ -1,9 +1,12 @@
+from xml.parsers.expat import model
+
 from sklearn.model_selection import TimeSeriesSplit
 import xgboost as xgb
 from sklearn.metrics import mean_absolute_error
 import pandas as pd
 import f1 as f1
 import joblib
+import numpy as np
 
 
 
@@ -20,34 +23,46 @@ def train_model():
     X_train, X_test = X.iloc[train_index], X.iloc[test_index]
     Y_train, Y_test = Y.iloc[train_index], Y.iloc[test_index]
 
-    # Best MAE: 2.756
-    model = xgb.XGBRegressor(
-        max_depth=3,
-        n_estimators=200,
-        eta=0.05,
-        objective="reg:squarederror", 
-        reg_lambda=3,
-        gamma=0.5,
-        min_child_weight=5,
-        subsample=0.8
-    )
+    # Best MAE: 3.4
+    predictions = []
+    models = []
 
-    model.fit(X_train, Y_train)
+    for seed in range(100):
+        model = xgb.XGBRegressor(
+            max_depth=3,
+            n_estimators=50,
+            eta=0.05,
+            objective="reg:squarederror", 
+            reg_lambda=3,
+            gamma=0.5,
+            min_child_weight=5,
+            subsample=0.8,
+            colsample_bytree=0.8,  
+            seed=seed
+        )
 
-    pred = model.predict(X_test)
-    mae = mean_absolute_error(Y_test, pred)
+        model.fit(X_train, Y_train)
+
+        pred = model.predict(X_test)
+        predictions.append(pred)
+        models.append(model)
+
+    final_prediction = np.mean(predictions, axis=0)
+    mae = mean_absolute_error(Y_test, final_prediction)
 
     print(f"Training Results\n --------------- \n")
     for index, i in enumerate(X_test.index):
-        print(f"Driver: {data.loc[i]["driver"]} | Actual: {Y_test[i]} | Predicted: {pred[index]}")
+        print(f"Driver: {data.loc[i]['driver']} | Actual: {Y_test[i]} | Predicted: {final_prediction[index]}")
     print(f"{X_test} \nMAE: {mae}")
-    print(model.feature_importances_)
-    joblib.dump(model, "model.joblib")
+    importances = np.mean([m.feature_importances_ for m in models], axis=0)
+    print(importances)
+    print(data.shape)
+    joblib.dump(models, "models.joblib")
 
 
 
 def predict_race():
-    model = joblib.load("model.joblib")
+    models = joblib.load("models.joblib")
 
     # find the cum_finish for each driver up to this race and get their team
     data = f1.gen_dataset()
@@ -63,7 +78,7 @@ def predict_race():
     clean_air = clean_air.reindex(quali_pos['driver']).fillna(field_mean).reset_index()
     clean_air.columns = ['driver', 'cleanairtime']
 
-    team_points = data.groupby("driver")["team_points"].mean()
+    team_points = data.groupby("driver")["team_points"].last().reset_index()
 
     recent_form = data.groupby("driver")["recent_form"].last().reset_index()
 
@@ -73,9 +88,12 @@ def predict_race():
     x = pd.merge(x, team_points, on="driver", how='left')
     x = pd.merge(x, recent_form, on="driver", how="left")
 
-    y = model.predict(x[["cummulative_finish", "recent_form", "qualiPos", "cleanairtime", "team_points"]])
-
-    x["predicted"] = y
+    predictions = []
+    for model in models:
+        y = model.predict(x[["cummulative_finish", "recent_form", "qualiPos", "cleanairtime", "team_points"]])
+        predictions.append(y)
+        
+    x["predicted"] = np.mean(predictions, axis=0)
     x = x.sort_values(["predicted", "qualiPos"])
 
 
